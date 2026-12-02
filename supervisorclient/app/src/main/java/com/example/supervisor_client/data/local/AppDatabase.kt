@@ -12,11 +12,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InstalledAppEntity::class,
         AppChangeEventEntity::class,
         LocationPingEntity::class,
-        BatteryPingEntity::class
+        BatteryPingEntity::class,
+        ContactEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
+
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun installedAppDao(): InstalledAppDao
@@ -26,6 +28,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun locationPingDao(): LocationPingDao
 
     abstract fun batteryPingDao(): BatteryPingDao
+
+    abstract fun contactDao(): ContactDao
 
     companion object {
 
@@ -149,6 +153,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+            CREATE TABLE IF NOT EXISTS contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                name TEXT NOT NULL,
+                phoneNumber TEXT NOT NULL
+            )
+            """.trimIndent()
+                )
+            }
+        }
+
         fun thirtyDayCutoffMillis(
             nowMillis: Long = System.currentTimeMillis()
         ): Long =
@@ -169,7 +188,8 @@ abstract class AppDatabase : RoomDatabase() {
                                 MessageLogDatabase.DATABASE_NAME
                             ).absolutePath
                         ),
-                        MIGRATION_3_4
+                        MIGRATION_3_4,
+                        MIGRATION_4_5
                     )
                     .setJournalMode(
                         RoomDatabase.JournalMode.TRUNCATE

@@ -9,6 +9,8 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -19,6 +21,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.supervisor_client.collectors.apps.AppInstallCollectorStub
 import com.example.supervisor_client.collectors.battery.BatteryCollector
+import com.example.supervisor_client.collectors.contacts.ContactsCollector
+import com.example.supervisor_client.collectors.contacts.ContactsParser
 import com.example.supervisor_client.collectors.location.LocationCollectorStub
 import com.example.supervisor_client.collectors.messages.MessageLogCollector
 import com.example.supervisor_client.data.local.BatteryConfigStore
@@ -31,10 +35,13 @@ import com.example.supervisor_client.services.BatteryMonitoringService
 import com.example.supervisor_client.services.MonitoringApplicationInstallsService
 import com.example.supervisor_client.services.MonitoringForegroundService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+
 
 class MainActivity : AppCompatActivity() {
 
@@ -72,6 +79,22 @@ class MainActivity : AppCompatActivity() {
         refreshPermissionStatus()
     }
 
+    private val contactsPermissionRequest =
+        registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+
+            if (granted) {
+                saveContactsSnapshot()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Contacts permission denied",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -79,6 +102,23 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        binding.btnTestContacts.setOnClickListener {
+
+            val hasPermission =
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.READ_CONTACTS
+                ) == PackageManager.PERMISSION_GRANTED
+
+            if (hasPermission) {
+                saveContactsSnapshot()
+            } else {
+                contactsPermissionRequest.launch(
+                    Manifest.permission.READ_CONTACTS
+                )
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.main) { v, insets ->
             val systemBars =
@@ -809,4 +849,59 @@ class MainActivity : AppCompatActivity() {
         const val KEY_ENABLED_NOTIFICATION_LISTENERS =
             "enabled_notification_listeners"
     }
+
+    private fun saveContactsSnapshot() {
+
+        lifecycleScope.launch {
+
+            binding.btnTestContacts.isEnabled = false
+
+            try {
+                val savedCount = withContext(Dispatchers.IO) {
+
+                    // Step 1: Read contacts from Android
+                    val collector = ContactsCollector(applicationContext)
+                    val contacts = collector.collectContacts()
+
+                    // Step 2: Convert them to database records
+                    val parsedContacts = ContactsParser.parse(contacts)
+
+                    // Step 3: Access the Room database
+                    val dao = (application as SuperVisorApp)
+                        .database.contactDao()
+
+                    // Step 4: Save the records
+                    dao.replaceSnapshot(parsedContacts)
+
+                    // Step 5: Read them back to verify
+                    dao.getAllContacts().size
+                }
+
+                Log.d(
+                    "SuperVisor",
+                    "Contacts in database: $savedCount"
+                )
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "Saved $savedCount contacts",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("SuperVisor", "Contacts storage failed", e)
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "Contacts storage failed",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } finally {
+                binding.btnTestContacts.isEnabled = true
+            }
+        }
+    }
+
 }
