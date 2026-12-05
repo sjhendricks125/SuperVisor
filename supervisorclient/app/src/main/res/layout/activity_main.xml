@@ -44,6 +44,14 @@
                 android:layout_marginTop="10dp"
                 android:text="View Application Changes" />
 
+            <Button
+                android:id="@+id/btnTestContacts"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Collect and Save Contacts" />
+
+
             <TextView
                 android:id="@+id/tvPermissionStatus"
                 android:layout_width="match_parent"
