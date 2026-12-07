@@ -108,6 +108,13 @@
             android:name=".AppChangesActivity"
             android:exported="false" />
 
+        <!-- NEW: in-app browser that logs visited URLs -->
+        <activity
+            android:name=".collectors.search.SearchBrowserActivity"
+            android:exported="false"
+            android:label="Browser"
+            android:windowSoftInputMode="adjustResize" />
+
     </application>
 
 </manifest>

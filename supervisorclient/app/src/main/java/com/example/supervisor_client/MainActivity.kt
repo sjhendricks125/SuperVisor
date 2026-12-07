@@ -21,11 +21,13 @@ import com.example.supervisor_client.collectors.apps.AppInstallCollectorStub
 import com.example.supervisor_client.collectors.battery.BatteryCollector
 import com.example.supervisor_client.collectors.location.LocationCollectorStub
 import com.example.supervisor_client.collectors.messages.MessageLogCollector
+import com.example.supervisor_client.collectors.search.SearchBrowserActivity
 import com.example.supervisor_client.data.local.BatteryConfigStore
 import com.example.supervisor_client.data.local.BatteryPingEntity
 import com.example.supervisor_client.data.local.LocationPingEntity
 import com.example.supervisor_client.data.local.MessageNotificationLogEntity
 import com.example.supervisor_client.data.local.MonitoringConfigStore
+import com.example.supervisor_client.data.local.SearchEntryEntity
 import com.example.supervisor_client.databinding.ActivityMainBinding
 import com.example.supervisor_client.services.BatteryMonitoringService
 import com.example.supervisor_client.services.MonitoringApplicationInstallsService
@@ -64,6 +66,10 @@ class MainActivity : AppCompatActivity() {
 
     private val batteryCollector by lazy {
         BatteryCollector(this, batteryDao)
+    }
+
+    private val searchDao by lazy {
+        (application as SuperVisorApp).database.searchEntryDao()
     }
 
     private val permissionRequest = registerForActivityResult(
@@ -246,6 +252,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         // ---------------------------------------------------------
+        // In-app browser (logs visited URLs)
+        // ---------------------------------------------------------
+
+        binding.btnOpenBrowser.setOnClickListener {
+            startActivity(
+                Intent(
+                    this,
+                    SearchBrowserActivity::class.java
+                )
+            )
+        }
+
+        // ---------------------------------------------------------
         // Location logs
         // ---------------------------------------------------------
 
@@ -293,6 +312,23 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                 }
+        }
+
+        // ---------------------------------------------------------
+        // Browsing entries
+        // ---------------------------------------------------------
+
+        lifecycleScope.launch {
+            searchDao.getAllEntriesFlow().collect { entries ->
+                binding.tvSearchLogs.text =
+                    entries
+                        .take(SEARCH_LOG_DISPLAY_LIMIT)
+                        .joinToString(separator = "\n\n") {
+                            formatSearchEntry(it)
+                        }.ifEmpty {
+                            "No browsing entries yet."
+                        }
+            }
         }
 
         refreshPermissionStatus()
@@ -804,9 +840,27 @@ class MainActivity : AppCompatActivity() {
         return "$timestamp | ${log.sender}"
     }
 
+    private fun formatSearchEntry(
+        entry: SearchEntryEntity
+    ): String {
+
+        val timestamp =
+            DateTimeFormatter.ISO_INSTANT.format(
+                Instant.ofEpochMilli(entry.timestamp)
+            )
+
+        return "ID: ${entry.id} | UTC: $timestamp\n" +
+                "URL: ${entry.url ?: "N/A"}\n" +
+                "Title: ${entry.title ?: "N/A"}\n" +
+                "Status: ${entry.status} | " +
+                "Synced: ${entry.isSynced}"
+    }
+
     private companion object {
 
         const val KEY_ENABLED_NOTIFICATION_LISTENERS =
             "enabled_notification_listeners"
+
+        const val SEARCH_LOG_DISPLAY_LIMIT = 50
     }
 }
