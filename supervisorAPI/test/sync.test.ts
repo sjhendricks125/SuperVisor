@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { createApp } from "../src/app.js";
+import { serverConfigFromEnvironment } from "../src/config.js";
 import type { SyncRequest, SyncSummary } from "../src/contracts.js";
 import type { Database } from "../src/database.js";
 import {
@@ -11,6 +12,7 @@ import {
 import { mapSyncRows } from "../src/sync-mapping.js";
 import {
   AuthServiceError,
+  DatabaseReadinessError,
   SupabaseSyncStore,
   SyncWriteError,
   type SyncStore,
@@ -38,6 +40,7 @@ const emptySummary: SyncSummary = {
 
 function createStore(overrides: Partial<SyncStore> = {}): SyncStore {
   return {
+    checkReadiness: async () => {},
     authenticate: async (token) => (token === "valid-token" ? "user-123" : null),
     enrollDevice: async (_userId, deviceId) => ({
       credential: "new-device-credential",
@@ -71,7 +74,7 @@ function createStore(overrides: Partial<SyncStore> = {}): SyncStore {
   };
 }
 
-test("health endpoint reports readiness", async () => {
+test("health endpoint reports process liveness", async () => {
   const app = createApp(createStore(), { logger: false });
   try {
     const response = await app.inject({ method: "GET", url: "/health" });
@@ -80,6 +83,142 @@ test("health endpoint reports readiness", async () => {
   } finally {
     await app.close();
   }
+});
+
+test("readiness reports database availability without leaking errors", async () => {
+  const readyApp = createApp(createStore(), { logger: false });
+  const unavailableApp = createApp(
+    createStore({
+      checkReadiness: async () => {
+        throw new DatabaseReadinessError({
+          cause: new Error("sensitive database detail"),
+        });
+      },
+    }),
+    { logger: false },
+  );
+
+  try {
+    const readyResponse = await readyApp.inject({
+      method: "GET",
+      url: "/ready",
+    });
+    assert.equal(readyResponse.statusCode, 200);
+    assert.deepEqual(readyResponse.json(), { status: "ready" });
+
+    const unavailableResponse = await unavailableApp.inject({
+      method: "GET",
+      url: "/ready",
+    });
+    assert.equal(unavailableResponse.statusCode, 503);
+    assert.deepEqual(unavailableResponse.json(), { status: "not_ready" });
+    assert.equal(unavailableResponse.body.includes("sensitive"), false);
+  } finally {
+    await Promise.all([readyApp.close(), unavailableApp.close()]);
+  }
+});
+
+test("Supabase readiness calls the database readiness function", async () => {
+  const requests: string[] = [];
+  const client = createClient<Database>(
+    "http://127.0.0.1:54321",
+    "server-only-test-key",
+    {
+      global: {
+        fetch: async (input) => {
+          requests.push(input instanceof Request ? input.url : String(input));
+          return new Response("true", {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    },
+  );
+
+  await new SupabaseSyncStore(client).checkReadiness();
+  assert.equal(requests.length, 1);
+  assert.equal(
+    new URL(requests[0] ?? "").pathname,
+    "/rest/v1/rpc/api_database_ready",
+  );
+});
+
+test("server configuration rejects missing or unsafe database settings", () => {
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        SUPABASE_SERVICE_ROLE_KEY: "server-key",
+      }),
+    /SUPABASE_URL/,
+  );
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        SUPABASE_URL: "https://example.supabase.co",
+      }),
+    /SUPABASE_SERVICE_ROLE_KEY/,
+  );
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        SUPABASE_URL: "http://127.0.0.1:54321",
+        SUPABASE_SERVICE_ROLE_KEY: "server-key",
+        NODE_ENV: "production",
+      }),
+    /HTTPS/,
+  );
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        SUPABASE_URL: "not-a-url",
+        SUPABASE_SERVICE_ROLE_KEY: "server-key",
+      }),
+    /valid HTTP or HTTPS URL/,
+  );
+});
+
+test("server configuration validates deployment and approval settings", () => {
+  const validEnvironment = {
+    SUPABASE_URL: "https://example.supabase.co/",
+    SUPABASE_SERVICE_ROLE_KEY: "server-key",
+    HOST: "127.0.0.1",
+    PORT: "3000",
+    NODE_ENV: "development",
+    DEVICE_ENROLLMENT_AUTO_APPROVE: "true",
+  };
+  assert.deepEqual(serverConfigFromEnvironment(validEnvironment), {
+    supabaseUrl: "https://example.supabase.co",
+    supabaseServiceRoleKey: "server-key",
+    host: "127.0.0.1",
+    port: 3000,
+    autoApproveEnrollment: true,
+  });
+
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        ...validEnvironment,
+        PORT: "3.5",
+      }),
+    /PORT/,
+  );
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        ...validEnvironment,
+        HOST: "https://api.example.test",
+      }),
+    /HOST/,
+  );
+  assert.throws(
+    () =>
+      serverConfigFromEnvironment({
+        ...validEnvironment,
+        NODE_ENV: "production",
+      }),
+    /requires NODE_ENV=development or test/,
+  );
 });
 
 test("device credentials are random 256-bit values hashed for storage", () => {
@@ -708,15 +847,18 @@ test("mapping uses user/device/client ids and marks pings synced", () => {
   assert.equal(rows.contacts.length, 1);
 });
 
-test("sync without contacts reports zero and skips the snapshot RPC", async () => {
-  const requests: string[] = [];
+test("sync without contacts clears the installed-app snapshot only", async () => {
+  const requests: Array<{ url: URL; body: string | null }> = [];
   const client = createClient<Database>(
     "http://127.0.0.1:54321",
     "test-key",
     {
       global: {
-        fetch: async (input) => {
-          requests.push(input instanceof Request ? input.url : String(input));
+        fetch: async (input, init) => {
+          requests.push({
+            url: new URL(input instanceof Request ? input.url : String(input)),
+            body: typeof init?.body === "string" ? init.body : null,
+          });
           return new Response(null, { status: 204 });
         },
       },
@@ -728,7 +870,69 @@ test("sync without contacts reports zero and skips the snapshot RPC", async () =
   );
 
   assert.equal(summary.contacts, 0);
-  assert.equal(requests.length, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    requests[0]?.url.pathname,
+    "/rest/v1/rpc/replace_installed_apps_snapshot",
+  );
+  assert.deepEqual(JSON.parse(requests[0]?.body ?? "null"), {
+    p_user_id: "user-123",
+    p_device_id: deviceId,
+    p_installed_apps: [],
+  });
+});
+
+test("telemetry upserts use the composite idempotency keys", async () => {
+  const requests: URL[] = [];
+  const client = createClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-key",
+    {
+      global: {
+        fetch: async (input) => {
+          requests.push(
+            new URL(input instanceof Request ? input.url : String(input)),
+          );
+          return new Response(null, { status: 204 });
+        },
+      },
+    },
+  );
+  const request: SyncRequest = {
+    ...emptyRequest,
+    locationPings: [
+      {
+        id: 7,
+        timestamp: 1_700_000_000_000,
+        latitude: 1,
+        longitude: 2,
+        altitude: null,
+        accuracyRadius: null,
+        signalQuality: "good",
+        status: "ok",
+      },
+    ],
+  };
+
+  await new SupabaseSyncStore(client).upload("user-123", request);
+  await new SupabaseSyncStore(client).upload("user-123", request);
+
+  const telemetryRequests = requests.filter(
+    (url) => url.pathname === "/rest/v1/location_pings",
+  );
+  const installedAppRequests = requests.filter(
+    (url) =>
+      url.pathname === "/rest/v1/rpc/replace_installed_apps_snapshot",
+  );
+  assert.equal(telemetryRequests.length, 2);
+  assert.equal(installedAppRequests.length, 2);
+  for (const url of telemetryRequests) {
+    assert.equal(url.pathname, "/rest/v1/location_pings");
+    assert.equal(
+      url.searchParams.get("on_conflict"),
+      "user_id,device_id,client_record_id",
+    );
+  }
 });
 
 test("sync with empty contacts clears the snapshot through the RPC", async () => {
@@ -762,8 +966,11 @@ test("sync with empty contacts clears the snapshot through the RPC", async () =>
   });
 
   assert.equal(summary.contacts, 0);
-  assert.equal(requests.length, 1);
-  const request = requests[0];
+  assert.equal(requests.length, 2);
+  const request = requests.find(
+    ({ url }) =>
+      new URL(url).pathname === "/rest/v1/rpc/replace_contacts_snapshot",
+  );
   assert.ok(request);
   assert.equal(
     new URL(request.url).pathname,
@@ -816,8 +1023,11 @@ test("Supabase replaces the scoped contacts snapshot through the RPC", async () 
   });
 
   assert.equal(summary.contacts, 1);
-  assert.equal(requests.length, 1);
-  const request = requests[0];
+  assert.equal(requests.length, 2);
+  const request = requests.find(
+    ({ url }) =>
+      new URL(url).pathname === "/rest/v1/rpc/replace_contacts_snapshot",
+  );
   assert.ok(request);
   const url = new URL(request.url);
   assert.equal(url.pathname, "/rest/v1/rpc/replace_contacts_snapshot");
@@ -833,6 +1043,88 @@ test("Supabase replaces the scoped contacts snapshot through the RPC", async () 
       },
     ],
   });
+});
+
+test("Supabase replaces the scoped installed-app snapshot through the RPC", async () => {
+  const requests: Array<{
+    url: string;
+    body: string | null;
+  }> = [];
+  const client = createClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-key",
+    {
+      global: {
+        fetch: async (input, init) => {
+          requests.push({
+            url: input instanceof Request ? input.url : String(input),
+            body: typeof init?.body === "string" ? init.body : null,
+          });
+          return new Response("1", {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    },
+  );
+
+  const summary = await new SupabaseSyncStore(client).upload("user-123", {
+    ...emptyRequest,
+    installedApps: [
+      {
+        packageName: "com.example.app",
+        appName: "Example",
+        versionName: "1.2.3",
+        isSystemApp: false,
+        firstSeen: 1_700_000_000_000,
+        lastSeen: 1_700_000_100_000,
+      },
+    ],
+  });
+
+  assert.equal(summary.installedApps, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(
+    new URL(requests[0]?.url ?? "").pathname,
+    "/rest/v1/rpc/replace_installed_apps_snapshot",
+  );
+  assert.deepEqual(JSON.parse(requests[0]?.body ?? "null"), {
+    p_user_id: "user-123",
+    p_device_id: deviceId,
+    p_installed_apps: [
+      {
+        packageName: "com.example.app",
+        appName: "Example",
+        versionName: "1.2.3",
+        isSystemApp: false,
+        firstSeen: 1_700_000_000_000,
+        lastSeen: 1_700_000_100_000,
+      },
+    ],
+  });
+});
+
+test("Supabase reports installed-app snapshot failures by dataset", async () => {
+  const client = createClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-key",
+    {
+      global: {
+        fetch: async () =>
+          new Response(JSON.stringify({ message: "RPC unavailable" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          }),
+      },
+    },
+  );
+
+  await assert.rejects(
+    () => new SupabaseSyncStore(client).upload("user-123", emptyRequest),
+    (error: unknown) =>
+      error instanceof SyncWriteError && error.dataset === "installedApps",
+  );
 });
 
 test("Supabase RPC failures are reported as contact sync write errors", async () => {

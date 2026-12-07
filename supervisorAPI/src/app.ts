@@ -13,7 +13,11 @@ import type {
   SyncRequest,
 } from "./contracts.js";
 import type { SyncStore } from "./sync-store.js";
-import { AuthServiceError, SyncWriteError } from "./sync-store.js";
+import {
+  AuthServiceError,
+  DatabaseReadinessError,
+  SyncWriteError,
+} from "./sync-store.js";
 
 const BODY_LIMIT_BYTES = 1_048_576;
 
@@ -52,6 +56,19 @@ export function createApp(
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.get("/health", async () => ({ status: "ok" }));
+
+  app.get("/ready", async (request, reply) => {
+    try {
+      await syncStore.checkReadiness();
+      return { status: "ready" };
+    } catch (error) {
+      if (!(error instanceof DatabaseReadinessError)) {
+        throw error;
+      }
+      request.log.error("Database readiness check failed");
+      return reply.code(503).send({ status: "not_ready" });
+    }
+  });
 
   app.post(
     "/api/v1/devices/enroll",

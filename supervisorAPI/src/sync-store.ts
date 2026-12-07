@@ -12,6 +12,7 @@ import type {
 import { mapSyncRows, summarizeSyncRows } from "./sync-mapping.js";
 
 export interface SyncStore {
+  checkReadiness(): Promise<void>;
   authenticate(accessToken: string): Promise<string | null>;
   enrollDevice(
     userId: string,
@@ -38,6 +39,13 @@ export class AuthServiceError extends Error {
   }
 }
 
+export class DatabaseReadinessError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("Supabase database is not ready", options);
+    this.name = "DatabaseReadinessError";
+  }
+}
+
 export class SyncWriteError extends Error {
   constructor(
     readonly dataset: SyncDataset,
@@ -50,6 +58,22 @@ export class SyncWriteError extends Error {
 
 export class SupabaseSyncStore implements SyncStore {
   constructor(private readonly client: SupabaseClient<Database>) {}
+
+  async checkReadiness(): Promise<void> {
+    try {
+      const { data, error } = await this.client.rpc("api_database_ready");
+      if (error || data !== true) {
+        throw new DatabaseReadinessError({
+          cause: error ?? new Error("Required database schema is unavailable"),
+        });
+      }
+    } catch (error) {
+      if (error instanceof DatabaseReadinessError) {
+        throw error;
+      }
+      throw new DatabaseReadinessError({ cause: error });
+    }
+  }
 
   async authenticate(accessToken: string): Promise<string | null> {
     try {
@@ -237,14 +261,30 @@ export class SupabaseSyncStore implements SyncStore {
         }),
       );
     }
-    if (rows.installedApps.length > 0) {
-      await this.write(
-        "installedApps",
-        this.client.from("installed_apps").upsert(rows.installedApps, {
-          onConflict: "user_id,device_id,client_record_id",
-        }),
-      );
-    }
+    await this.write(
+      "installedApps",
+      this.client.rpc("replace_installed_apps_snapshot", {
+        p_user_id: userId,
+        p_device_id: request.deviceId,
+        p_installed_apps: rows.installedApps.map(
+          ({
+            packageName,
+            appName,
+            versionName,
+            isSystemApp,
+            firstSeen,
+            lastSeen,
+          }) => ({
+            packageName,
+            appName,
+            versionName,
+            isSystemApp,
+            firstSeen,
+            lastSeen,
+          }),
+        ),
+      }),
+    );
     if (rows.appChangeEvents.length > 0) {
       await this.write(
         "appChangeEvents",
@@ -279,7 +319,6 @@ export class SupabaseSyncStore implements SyncStore {
       throw new SyncWriteError(dataset, { cause: error });
     }
   }
-
 }
 
 function mapEnrollment(row: {

@@ -1,4 +1,4 @@
-CREATE TABLE public.device_enrollments (
+CREATE TABLE IF NOT EXISTS public.device_enrollments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   device_id uuid NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE public.device_enrollments (
   CONSTRAINT device_enrollments_credential_hash_key UNIQUE (credential_hash)
 );
 
-CREATE INDEX device_enrollments_credential_hash_idx
+CREATE INDEX IF NOT EXISTS device_enrollments_credential_hash_idx
   ON public.device_enrollments (credential_hash);
 
 ALTER TABLE public.device_enrollments ENABLE ROW LEVEL SECURITY;
@@ -47,17 +47,17 @@ BEGIN
     hashtextextended(p_device_id::text, 0)
   );
 
-  UPDATE public.device_enrollments
+  UPDATE public.device_enrollments AS enrollment
   SET
     status = 'revoked',
     updated_at = now(),
     revoked_at = now()
-  WHERE device_id = p_device_id
-    AND user_id <> p_user_id
-    AND status <> 'revoked';
+  WHERE enrollment.device_id = p_device_id
+    AND enrollment.user_id <> p_user_id
+    AND enrollment.status <> 'revoked';
 
   RETURN QUERY
-  INSERT INTO public.device_enrollments (
+  INSERT INTO public.device_enrollments AS enrollment (
     user_id,
     device_id,
     display_name,
@@ -80,8 +80,8 @@ BEGIN
     last_seen_at = NULL,
     revoked_at = NULL
   RETURNING
-    device_enrollments.id,
-    device_enrollments.status;
+    enrollment.id,
+    enrollment.status;
 END;
 $$;
 

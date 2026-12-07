@@ -69,18 +69,18 @@ BEGIN
 END;
 $$;
 
-CREATE UNIQUE INDEX location_pings_user_device_client_record_id_key
+CREATE UNIQUE INDEX IF NOT EXISTS location_pings_user_device_client_record_id_key
   ON public.location_pings (user_id, device_id, client_record_id);
-CREATE UNIQUE INDEX battery_pings_user_device_client_record_id_key
+CREATE UNIQUE INDEX IF NOT EXISTS battery_pings_user_device_client_record_id_key
   ON public.battery_pings (user_id, device_id, client_record_id);
-CREATE UNIQUE INDEX installed_apps_user_device_client_record_id_key
+CREATE UNIQUE INDEX IF NOT EXISTS installed_apps_user_device_client_record_id_key
   ON public.installed_apps (user_id, device_id, client_record_id);
-CREATE UNIQUE INDEX app_change_events_user_device_client_record_id_key
+CREATE UNIQUE INDEX IF NOT EXISTS app_change_events_user_device_client_record_id_key
   ON public.app_change_events (user_id, device_id, client_record_id);
-CREATE UNIQUE INDEX message_notification_logs_user_device_client_record_id_key
+CREATE UNIQUE INDEX IF NOT EXISTS message_notification_logs_user_device_client_record_id_key
   ON public.message_notification_logs (user_id, device_id, client_record_id);
 
-CREATE INDEX contacts_user_device_idx
+CREATE INDEX IF NOT EXISTS contacts_user_device_idx
   ON public.contacts (user_id, device_id);
 
 ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY;

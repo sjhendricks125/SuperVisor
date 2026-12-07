@@ -153,11 +153,23 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      api_database_ready: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
       replace_contacts_snapshot: {
         Args: {
           p_user_id: string;
           p_device_id: string;
           p_contacts: Json;
+        };
+        Returns: number;
+      };
+      replace_installed_apps_snapshot: {
+        Args: {
+          p_user_id: string;
+          p_device_id: string;
+          p_installed_apps: Json;
         };
         Returns: number;
       };
