@@ -1,6 +1,7 @@
 package com.example.supervisor_client.collectors.location
 
 import android.content.Context
+import com.example.supervisor_client.SuperVisorApp
 import com.example.supervisor_client.collectors.DataCollector
 import com.example.supervisor_client.data.local.AppDatabase
 import com.example.supervisor_client.data.local.LocationPingDao
@@ -12,11 +13,18 @@ class LocationCollectorStub internal constructor(
     private val locationDataSource: LocationDataSource,
     private val dao: LocationPingDao,
     private val nowMillis: () -> Long = System::currentTimeMillis,
-    private val locationTimeoutMillis: Long = LOCATION_TIMEOUT_MILLIS
+    private val locationTimeoutMillis: Long = LOCATION_TIMEOUT_MILLIS,
+    private val enrollmentId: () -> String? = { null }
 ) : DataCollector {
     constructor(context: Context, dao: LocationPingDao) : this(
         AndroidLocationDataSource(context),
-        dao
+        dao,
+        enrollmentId = {
+            (context.applicationContext as? SuperVisorApp)
+                ?.enrollmentStore
+                ?.get()
+                ?.enrollmentId
+        }
     )
 
     init {
@@ -71,7 +79,7 @@ class LocationCollectorStub internal constructor(
                     )
                 }
             }
-        }
+        }.copy(enrollmentId = enrollmentId())
 
         try {
             dao.insertPing(entity)

@@ -1,5 +1,13 @@
 import type { SyncRequest } from "./contracts.js";
 
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
 type Table<Row, Insert> = {
   Row: Row;
   Insert: Insert;
@@ -13,82 +21,160 @@ type InstalledApp = SyncRequest["installedApps"][number];
 type AppChangeEvent = SyncRequest["appChangeEvents"][number];
 type MessageNotificationLog =
   SyncRequest["messageNotificationLogs"][number];
+type Contact = NonNullable<SyncRequest["contacts"]>[number];
 
-type LocationPingRow = Omit<LocationPing, "id" | "isSynced"> & {
+type SyncKeyRow<ClientRecordId extends string | number> = {
+  user_id: string | null;
+  device_id: string | null;
+  client_record_id: ClientRecordId | null;
+};
+
+type SyncKeyInsert<ClientRecordId extends string | number> = {
+  user_id?: string | null;
+  device_id?: string | null;
+  client_record_id?: ClientRecordId | null;
+};
+
+type LocationPingRow = Omit<LocationPing, "id" | "isSynced"> &
+  SyncKeyRow<number> & {
+    id: number;
+    isSynced: boolean;
+  };
+type LocationPingInsert = Omit<
+  LocationPingRow,
+  "id" | "user_id" | "device_id" | "client_record_id"
+> &
+  SyncKeyInsert<number> & { id?: number };
+
+type BatteryPingRow = Omit<BatteryPing, "id" | "isSynced"> &
+  SyncKeyRow<number> & {
+    id: number;
+    isSynced: boolean;
+  };
+type BatteryPingInsert = Omit<
+  BatteryPingRow,
+  "id" | "user_id" | "device_id" | "client_record_id"
+> &
+  SyncKeyInsert<number> & { id?: number };
+
+type InstalledAppRow = InstalledApp & SyncKeyRow<string>;
+type InstalledAppInsert = InstalledApp & SyncKeyInsert<string>;
+
+type AppChangeEventRow = AppChangeEvent & SyncKeyRow<number>;
+type AppChangeEventInsert = Omit<
+  AppChangeEventRow,
+  "id" | "user_id" | "device_id" | "client_record_id"
+> &
+  SyncKeyInsert<number> & { id?: number };
+
+type MessageNotificationLogRow = Omit<MessageNotificationLog, "id"> &
+  SyncKeyRow<number> & {
+    id: number;
+  };
+type MessageNotificationLogInsert = Omit<
+  MessageNotificationLogRow,
+  "id" | "user_id" | "device_id" | "client_record_id"
+> &
+  SyncKeyInsert<number> & { id?: number };
+
+type ContactRow = Omit<Contact, "id" | "name" | "phoneNumber"> & {
   id: number;
-  user_id: string;
-  device_id: string;
-  client_record_id: number;
-  isSynced: boolean;
+  name: string | null;
+  phoneNumber: string | null;
+  user_id: string | null;
+  device_id: string | null;
+  client_record_id: number | null;
 };
 
-type BatteryPingRow = Omit<BatteryPing, "id" | "isSynced"> & {
-  id: number;
-  user_id: string;
-  device_id: string;
-  client_record_id: number;
-  isSynced: boolean;
+type ContactInsert = Omit<Contact, "id" | "name" | "phoneNumber"> & {
+  id?: number;
+  name?: string | null;
+  phoneNumber?: string | null;
+  user_id?: string | null;
+  device_id?: string | null;
+  client_record_id?: number | null;
 };
 
-type InstalledAppRow = InstalledApp & {
+type DeviceEnrollmentRow = {
+  id: string;
   user_id: string;
   device_id: string;
-  client_record_id: string;
+  display_name: string | null;
+  credential_hash: string;
+  status: "pending" | "active" | "revoked";
+  created_at: string;
+  updated_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
 };
 
-type AppChangeEventRow = AppChangeEvent & {
-  user_id: string;
-  device_id: string;
-  client_record_id: number;
-};
-
-type MessageNotificationLogRow = Omit<MessageNotificationLog, "id"> & {
-  id: number;
-  user_id: string;
-  device_id: string;
-  client_record_id: number;
+type DeviceEnrollmentInsert = Omit<
+  DeviceEnrollmentRow,
+  "id" | "created_at" | "updated_at" | "last_seen_at" | "revoked_at"
+> & {
+  id?: string;
+  created_at?: string;
+  updated_at?: string;
+  last_seen_at?: string | null;
+  revoked_at?: string | null;
 };
 
 export interface Database {
   public: {
     Tables: {
-      /**
-       * Requires user_id, device_id, client_record_id and a matching unique
-       * constraint. latitude must be nullable and isSynced must be boolean.
-       */
+      device_enrollments: Table<
+        DeviceEnrollmentRow,
+        DeviceEnrollmentInsert
+      >;
+      /** Replaced through the transaction-safe snapshot RPC. */
+      contacts: Table<ContactRow, ContactInsert>;
+      /** Requires a unique composite sync-key index. */
       location_pings: Table<
         LocationPingRow,
-        Omit<LocationPingRow, "id"> & { id?: number }
+        LocationPingInsert
       >;
-      /**
-       * Requires the owner/source columns and unique constraint. Update the
-       * existing plugType, Boolean, and temperature column types/names.
-       */
+      /** Requires a unique composite sync-key index. */
       battery_pings: Table<
         BatteryPingRow,
-        Omit<BatteryPingRow, "id"> & { id?: number }
+        BatteryPingInsert
       >;
-      /**
-       * Requires the owner/source columns and unique constraint. Replace the
-       * existing packageName-only primary key for per-user/device snapshots.
-       */
-      installed_apps: Table<InstalledAppRow, InstalledAppRow>;
-      /** Requires the owner/source columns and unique constraint. */
+      /** client_record_id is text and uses a unique composite sync-key index. */
+      installed_apps: Table<InstalledAppRow, InstalledAppInsert>;
+      /** Requires a unique composite sync-key index. */
       app_change_events: Table<
         AppChangeEventRow,
-        Omit<AppChangeEventRow, "id"> & { id?: number }
+        AppChangeEventInsert
       >;
-      /**
-       * Requires the owner/source columns and unique constraint. Rename the
-       * existing misspelled relation to message_notification_logs.
-       */
+      /** Requires a unique composite sync-key index. */
       message_notification_logs: Table<
         MessageNotificationLogRow,
-        Omit<MessageNotificationLogRow, "id"> & { id?: number }
+        MessageNotificationLogInsert
       >;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      replace_contacts_snapshot: {
+        Args: {
+          p_user_id: string;
+          p_device_id: string;
+          p_contacts: Json;
+        };
+        Returns: number;
+      };
+      enroll_device: {
+        Args: {
+          p_user_id: string;
+          p_device_id: string;
+          p_display_name: string | null;
+          p_credential_hash: string;
+          p_auto_approve: boolean;
+        };
+        Returns: {
+          id: string;
+          status: "pending" | "active" | "revoked";
+        }[];
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

@@ -32,7 +32,23 @@ const supabase = createClient<Database>(
   },
 );
 
-const app = createApp(new SupabaseSyncStore(supabase));
+const rawAutoApprove = process.env.DEVICE_ENROLLMENT_AUTO_APPROVE ?? "false";
+if (rawAutoApprove !== "true" && rawAutoApprove !== "false") {
+  throw new Error("DEVICE_ENROLLMENT_AUTO_APPROVE must be true or false");
+}
+if (
+  rawAutoApprove === "true" &&
+  process.env.NODE_ENV !== "development" &&
+  process.env.NODE_ENV !== "test"
+) {
+  throw new Error(
+    "DEVICE_ENROLLMENT_AUTO_APPROVE requires NODE_ENV=development or test",
+  );
+}
+
+const app = createApp(new SupabaseSyncStore(supabase), {
+  autoApproveEnrollment: rawAutoApprove === "true",
+});
 
 try {
   await app.listen({

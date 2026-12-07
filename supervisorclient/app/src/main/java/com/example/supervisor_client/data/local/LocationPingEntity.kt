@@ -15,5 +15,6 @@ data class LocationPingEntity(
     val accuracyRadius: Float?,
     val signalQuality: String,
     val status: String,
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+    val enrollmentId: String? = null
 )

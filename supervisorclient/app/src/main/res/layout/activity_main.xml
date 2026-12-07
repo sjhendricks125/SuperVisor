@@ -31,6 +31,33 @@
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/tvEnrollmentStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="@string/device_not_enrolled" />
+
+            <Button
+                android:id="@+id/btnEnrollDevice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/enroll_device" />
+
+            <Button
+                android:id="@+id/btnClearEnrollment"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/clear_device_enrollment"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/sync_data_notice"
+                android:textAppearance="?attr/textAppearanceBodySmall" />
+
             <Button
                 android:id="@+id/viewInstalledAppsButton"
                 android:layout_width="match_parent"
@@ -49,7 +76,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="Collect and Save Contacts" />
+                android:text="Collect and Save Contacts for Authorized Sync" />
 
 
             <TextView

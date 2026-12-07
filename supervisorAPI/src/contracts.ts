@@ -90,6 +90,15 @@ const MessageNotificationLogSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ContactSchema = Type.Object(
+  {
+    id: RecordIdSchema,
+    name: NullableStringSchema,
+    phoneNumber: NullableStringSchema,
+  },
+  { additionalProperties: false },
+);
+
 export const SyncRequestSchema = Type.Object(
   {
     deviceId: Type.String({ format: "uuid" }),
@@ -102,6 +111,19 @@ export const SyncRequestSchema = Type.Object(
     messageNotificationLogs: Type.Array(MessageNotificationLogSchema, {
       maxItems: MAX_SYNC_ROWS,
     }),
+    contacts: Type.Optional(
+      Type.Array(ContactSchema, { maxItems: MAX_SYNC_ROWS }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const DeviceEnrollmentRequestSchema = Type.Object(
+  {
+    deviceId: Type.String({ format: "uuid" }),
+    displayName: Type.Optional(
+      Type.String({ minLength: 1, maxLength: 120 }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -113,7 +135,11 @@ export type AppChangeEvent = Static<typeof AppChangeEventSchema>;
 export type MessageNotificationLog = Static<
   typeof MessageNotificationLogSchema
 >;
+export type Contact = Static<typeof ContactSchema>;
 export type SyncRequest = Static<typeof SyncRequestSchema>;
+export type DeviceEnrollmentRequest = Static<
+  typeof DeviceEnrollmentRequestSchema
+>;
 export type SyncDataset = keyof SyncSummary;
 
 export interface SyncSummary {
@@ -122,6 +148,7 @@ export interface SyncSummary {
   installedApps: number;
   appChangeEvents: number;
   messageNotificationLogs: number;
+  contacts: number;
 }
 
 export const MAX_SYNC_ROWS_PER_REQUEST = MAX_SYNC_ROWS;

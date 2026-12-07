@@ -9,4 +9,5 @@ data class ContactEntity(
     val id: Long = 0,
     val name: String,
     val phoneNumber: String,
+    val enrollmentId: String? = null
 )

@@ -16,6 +16,18 @@ interface MessageNotificationLogDao {
     )
     fun getRecentLogsFlow(): Flow<List<MessageNotificationLogEntity>>
 
+    @Query(
+        "SELECT * FROM message_notification_logs " +
+            "WHERE isSynced = 0 AND enrollmentId = :enrollmentId " +
+            "ORDER BY timestamp ASC"
+    )
+    suspend fun getUnsyncedLogs(enrollmentId: String): List<MessageNotificationLogEntity>
+
+    @Query(
+        "UPDATE message_notification_logs SET isSynced = 1 WHERE id IN (:ids)"
+    )
+    suspend fun markLogsAsSynced(ids: List<Long>)
+
     @Query("DELETE FROM message_notification_logs WHERE timestamp < :cutoffTimestamp")
     suspend fun purgeLogsOlderThan(cutoffTimestamp: Long): Int
 }

@@ -44,7 +44,14 @@ class MessageLogCollector : NotificationListenerService() {
                 return@launch
             }
             try {
-                messageLogDao.insertLog(logEntry)
+                messageLogDao.insertLog(
+                    logEntry.copy(
+                        enrollmentId = (application as? SuperVisorApp)
+                            ?.enrollmentStore
+                            ?.get()
+                            ?.enrollmentId
+                    )
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (exception: Exception) {

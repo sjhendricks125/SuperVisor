@@ -2,12 +2,21 @@
     <string name="app_name">supervisor-client</string>
     <string name="notification_listener_label">SuperVisor message notification logging</string>
     <string name="message_notification_logging">Log notifications from the default SMS app</string>
-    <string name="message_notification_logging_off">Logging is off. When enabled, the default SMS app notification title is saved as the sender label with its timestamp on this device only for up to 30 days. These logs are not backed up, and message content is not stored.</string>
-    <string name="message_notification_logging_on">Logging is on. The default SMS app notification title is saved as the sender label with its timestamp on this device only for up to 30 days. These logs are not backed up, and message content is not stored.</string>
+    <string name="message_notification_logging_off">Logging is off. When enabled, the default SMS app notification title is saved as a sender label with its timestamp for authorized sync. Retention is up to 30 days; message content is not stored.</string>
+    <string name="message_notification_logging_on">Logging is on. The default SMS app notification title is saved as a sender label with its timestamp for authorized sync. Retention is up to 30 days; message content is not stored.</string>
     <string name="notification_access_required">Android notification access is required. Enable SuperVisor in the system settings screen.</string>
     <string name="notification_settings_unavailable">Could not open Android notification access settings. Logging was turned off.</string>
     <string name="notification_logging_off_but_access_granted">Logging is off. Android notification access is still granted; use the settings button to revoke it.</string>
     <string name="manage_notification_access">Manage Android Notification Access</string>
     <string name="recent_message_notification_logs">Recent message notification logs</string>
     <string name="no_message_notification_logs">No message notification logs yet.</string>
+    <string name="device_not_enrolled">Device is not enrolled. Supervisor sign-in is required once to authorize API sync.</string>
+    <string name="device_enrollment_active">Device enrollment is active. Session survives app restarts.</string>
+    <string name="device_enrollment_pending">Device enrollment is pending server approval.</string>
+    <string name="device_enrollment_revoked">This device enrollment is revoked. A supervisor must re-enroll the device.</string>
+    <string name="enroll_device">Supervisor sign in and enroll device</string>
+    <string name="clear_device_enrollment">Clear local device authorization</string>
+    <string name="enrollment_config_missing">API, Supabase URL/key, and OAuth provider must be configured before enrollment.</string>
+    <string name="oauth_callback_error">OAuth enrollment did not complete successfully.</string>
+    <string name="sync_data_notice">Authorized API sync can include device location, device/application activity, contact names and phone numbers, and SMS-app notification sender labels. Collection remains subject to Android controls.</string>
 </resources>

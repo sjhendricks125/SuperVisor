@@ -4,6 +4,7 @@ import type { Database } from "./database.js";
 type Tables = Database["public"]["Tables"];
 
 export interface SyncRows {
+  contacts: Tables["contacts"]["Insert"][];
   locationPings: Tables["location_pings"]["Insert"][];
   batteryPings: Tables["battery_pings"]["Insert"][];
   installedApps: Tables["installed_apps"]["Insert"][];
@@ -16,6 +17,13 @@ export function mapSyncRows(
   request: SyncRequest,
 ): SyncRows {
   return {
+    contacts: (request.contacts ?? []).map((row) => ({
+      user_id: userId,
+      device_id: request.deviceId,
+      client_record_id: row.id,
+      name: row.name,
+      phoneNumber: row.phoneNumber,
+    })),
     locationPings: request.locationPings.map((row) => ({
       user_id: userId,
       device_id: request.deviceId,
@@ -79,6 +87,7 @@ export function mapSyncRows(
 
 export function summarizeSyncRows(rows: SyncRows): SyncSummary {
   return {
+    contacts: rows.contacts.length,
     locationPings: rows.locationPings.length,
     batteryPings: rows.batteryPings.length,
     installedApps: rows.installedApps.length,

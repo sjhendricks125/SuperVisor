@@ -6,6 +6,23 @@ plugins {
 
 }
 
+import java.util.Properties
+
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use(::load)
+    }
+}
+
+fun configuredString(name: String, default: String = ""): String =
+    localProperties.getProperty(name)
+        ?: providers.gradleProperty(name).orNull
+        ?: default
+
+fun buildConfigString(value: String): String =
+    "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
 android {
     namespace = "com.example.supervisor_client"
     compileSdk {
@@ -36,6 +53,29 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        buildConfig = true
+    }
+    defaultConfig {
+        buildConfigField(
+            "String",
+            "API_BASE_URL",
+            buildConfigString(configuredString("API_BASE_URL"))
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            buildConfigString(configuredString("SUPABASE_URL"))
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_PUBLISHABLE_KEY",
+            buildConfigString(configuredString("SUPABASE_PUBLISHABLE_KEY"))
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_OAUTH_PROVIDER",
+            buildConfigString(configuredString("SUPABASE_OAUTH_PROVIDER"))
+        )
     }
 }
 

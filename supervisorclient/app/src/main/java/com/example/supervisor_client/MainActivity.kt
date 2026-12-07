@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -19,6 +20,11 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.example.supervisor_client.auth.DeviceEnrollmentStatus
+import com.example.supervisor_client.auth.Pkce
+import com.example.supervisor_client.auth.SupervisorEnrollmentClient
 import com.example.supervisor_client.collectors.apps.AppInstallCollectorStub
 import com.example.supervisor_client.collectors.battery.BatteryCollector
 import com.example.supervisor_client.collectors.contacts.ContactsCollector
@@ -118,6 +124,15 @@ class MainActivity : AppCompatActivity() {
                     Manifest.permission.READ_CONTACTS
                 )
             }
+        }
+
+        binding.btnEnrollDevice.setOnClickListener {
+            startSupervisorEnrollment()
+        }
+
+        binding.btnClearEnrollment.setOnClickListener {
+            (application as SuperVisorApp).enrollmentStore.clear()
+            refreshEnrollmentStatus()
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.main) { v, insets ->
@@ -340,6 +355,8 @@ class MainActivity : AppCompatActivity() {
         updateMonitoringButton()
         updateBatteryMonitoringButton()
         refreshBatteryStatus()
+        refreshEnrollmentStatus()
+        handleEnrollmentCallback(intent)
     }
 
     override fun onResume() {
@@ -375,7 +392,14 @@ class MainActivity : AppCompatActivity() {
             refreshPermissionStatus()
             refreshBatteryStatus()
             refreshMessageLoggingStatus()
+            refreshEnrollmentStatus()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleEnrollmentCallback(intent)
     }
 
     private fun requiredPermissions(): Array<String> =
@@ -848,6 +872,9 @@ class MainActivity : AppCompatActivity() {
 
         const val KEY_ENABLED_NOTIFICATION_LISTENERS =
             "enabled_notification_listeners"
+
+        const val OAUTH_REDIRECT_URI =
+            "supervisorclient://oauth/callback"
     }
 
     private fun saveContactsSnapshot() {
@@ -864,7 +891,14 @@ class MainActivity : AppCompatActivity() {
                     val contacts = collector.collectContacts()
 
                     // Step 2: Convert them to database records
-                    val parsedContacts = ContactsParser.parse(contacts)
+                    val parsedContacts = ContactsParser.parse(contacts).map {
+                        it.copy(
+                            enrollmentId = (application as SuperVisorApp)
+                                .enrollmentStore
+                                .get()
+                                ?.enrollmentId
+                        )
+                    }
 
                     // Step 3: Access the Room database
                     val dao = (application as SuperVisorApp)
@@ -872,7 +906,6 @@ class MainActivity : AppCompatActivity() {
 
                     // Step 4: Save the records
                     dao.replaceSnapshot(parsedContacts)
-
                     // Step 5: Read them back to verify
                     dao.getAllContacts().size
                 }
@@ -902,6 +935,131 @@ class MainActivity : AppCompatActivity() {
                 binding.btnTestContacts.isEnabled = true
             }
         }
+    }
+
+    private fun startSupervisorEnrollment() {
+        if (
+            BuildConfig.API_BASE_URL.isBlank() ||
+            BuildConfig.SUPABASE_URL.isBlank() ||
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY.isBlank() ||
+            BuildConfig.SUPABASE_OAUTH_PROVIDER.isBlank()
+        ) {
+            refreshEnrollmentStatus(getString(R.string.enrollment_config_missing))
+            return
+        }
+
+        try {
+            val pkce = Pkce.create()
+            (application as SuperVisorApp).enrollmentStore
+                .beginOAuth(pkce.state, pkce.verifier)
+            val url = Pkce.authorizationUrl(
+                supabaseUrl = BuildConfig.SUPABASE_URL,
+                provider = BuildConfig.SUPABASE_OAUTH_PROVIDER,
+                redirectUri = OAUTH_REDIRECT_URI,
+                challenge = pkce.challenge,
+                state = pkce.state
+            )
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            refreshEnrollmentStatus("No browser is available for supervisor sign-in.")
+        } catch (error: Exception) {
+            Log.e("SuperVisor", "Unable to start enrollment", error)
+            refreshEnrollmentStatus("Unable to start supervisor sign-in.")
+        }
+    }
+
+    private fun handleEnrollmentCallback(intent: Intent) {
+        val callback = intent.data ?: return
+        if (
+            callback.scheme != "supervisorclient" ||
+            callback.host != "oauth" ||
+            callback.path != "/callback"
+        ) {
+            return
+        }
+
+        lifecycleScope.launch {
+            binding.btnEnrollDevice.isEnabled = false
+            try {
+                val store = (application as SuperVisorApp).enrollmentStore
+                val pending = store.pendingOAuth()
+                    ?: throw IllegalStateException("No pending OAuth enrollment")
+                val returnedState = callback.getQueryParameter("state")
+                if (returnedState != pending.state) {
+                    throw IllegalStateException("OAuth callback state mismatch")
+                }
+                val error = callback.getQueryParameter("error_description")
+                    ?: callback.getQueryParameter("error")
+                if (error != null) {
+                    throw IllegalStateException("OAuth failed: $error")
+                }
+                val authCode = callback.getQueryParameter("code")
+                    ?: throw IllegalStateException("OAuth callback has no code")
+
+                val client = SupervisorEnrollmentClient()
+                val accessToken = withContext(Dispatchers.IO) {
+                    client.exchangeOAuthCode(authCode, pending.verifier)
+                }
+                val result = withContext(Dispatchers.IO) {
+                    client.enroll(
+                        accessToken = accessToken,
+                        deviceId = pending.deviceId,
+                        displayName = "${Build.MANUFACTURER} ${Build.MODEL}"
+                    )
+                }
+                val status = parseEnrollmentStatus(result.enrollment.status)
+                store.completeEnrollment(
+                    enrollmentId = result.enrollment.enrollmentId,
+                    userId = result.enrollment.userId,
+                    deviceId = result.enrollment.deviceId,
+                    credential = result.credential,
+                    status = status
+                )
+                if (status == DeviceEnrollmentStatus.ACTIVE) {
+                    AppInstallCollectorStub(applicationContext)
+                        .logAllInstalledApps()
+                    WorkManager.getInstance(applicationContext).enqueue(
+                        OneTimeWorkRequestBuilder<com.example.supervisor_client.workers.SyncWorker>()
+                            .build()
+                    )
+                }
+                refreshEnrollmentStatus()
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                (application as SuperVisorApp).enrollmentStore.clearPendingOAuth()
+                Log.e("SuperVisor", "Supervisor enrollment failed", exception)
+                refreshEnrollmentStatus(getString(R.string.oauth_callback_error))
+            } finally {
+                binding.btnEnrollDevice.isEnabled = true
+            }
+        }
+    }
+
+    private fun parseEnrollmentStatus(value: String): DeviceEnrollmentStatus =
+        when (value.lowercase()) {
+            "active" -> DeviceEnrollmentStatus.ACTIVE
+            "pending" -> DeviceEnrollmentStatus.PENDING
+            "revoked" -> DeviceEnrollmentStatus.REVOKED
+            else -> throw IllegalStateException("Unknown enrollment status: $value")
+        }
+
+    private fun refreshEnrollmentStatus(message: String? = null) {
+        val enrollment = (application as SuperVisorApp).enrollmentStore.get()
+        binding.tvEnrollmentStatus.text = message ?: when (enrollment?.status) {
+            DeviceEnrollmentStatus.ACTIVE ->
+                getString(R.string.device_enrollment_active)
+            DeviceEnrollmentStatus.PENDING ->
+                getString(R.string.device_enrollment_pending)
+            DeviceEnrollmentStatus.REVOKED ->
+                getString(R.string.device_enrollment_revoked)
+            null -> getString(R.string.device_not_enrolled)
+        }
+        binding.btnEnrollDevice.text =
+            if (enrollment == null) getString(R.string.enroll_device)
+            else "Re-enroll device"
+        binding.btnClearEnrollment.visibility =
+            if (enrollment == null) android.view.View.GONE else android.view.View.VISIBLE
     }
 
 }
