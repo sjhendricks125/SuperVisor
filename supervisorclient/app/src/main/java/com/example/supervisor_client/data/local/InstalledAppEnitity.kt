@@ -12,5 +12,6 @@ data class InstalledAppEntity(
     val versionName: String,
     val isSystemApp: Boolean,
     val firstSeen: Long,
-    val lastSeen: Long
+    val lastSeen: Long,
+    val enrollmentId: String? = null
 )

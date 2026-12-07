@@ -13,5 +13,7 @@ data class AppChangeEventEntity(
     val appName: String?,
     val versionName: String?,
     val isSystemApp: Boolean?,
-    val eventType: String
+    val eventType: String,
+    val isSynced: Boolean = false,
+    val enrollmentId: String? = null
 )

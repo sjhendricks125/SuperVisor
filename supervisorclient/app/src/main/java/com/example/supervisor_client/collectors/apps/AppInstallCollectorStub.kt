@@ -3,6 +3,7 @@ package com.example.supervisor_client.collectors.apps
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
+import com.example.supervisor_client.SuperVisorApp
 import com.example.supervisor_client.collectors.DataCollector
 import com.example.supervisor_client.data.local.AppDatabase
 import com.example.supervisor_client.data.local.InstalledAppEntity
@@ -74,7 +75,10 @@ class AppInstallCollectorStub(private val context: Context) : DataCollector {
                     versionName = appInfo.versionName,
                     isSystemApp = appInfo.isSystemApp,
                     firstSeen = existingApp?.firstSeen ?: timestamp,
-                    lastSeen = timestamp
+                    lastSeen = timestamp,
+                    enrollmentId = (
+                        context.applicationContext as? SuperVisorApp
+                    )?.enrollmentStore?.get()?.enrollmentId
                 )
 
                 appDao.insertOrUpdateApp(entity)

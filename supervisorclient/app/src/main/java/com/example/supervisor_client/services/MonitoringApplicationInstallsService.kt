@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.example.supervisor_client.SuperVisorApp
 import com.example.supervisor_client.data.local.AppChangeEventEntity
 import com.example.supervisor_client.data.local.AppDatabase
 import com.example.supervisor_client.data.local.InstalledAppEntity
@@ -275,7 +276,10 @@ class MonitoringApplicationInstallsService : Service() {
                 versionName = versionName,
                 isSystemApp = isSystemApp,
                 firstSeen = existingApp?.firstSeen ?: timestamp,
-                lastSeen = timestamp
+                lastSeen = timestamp,
+                enrollmentId = (
+                    application as? SuperVisorApp
+                )?.enrollmentStore?.get()?.enrollmentId
             )
 
             appDao.insertOrUpdateApp(appEntity)
@@ -287,7 +291,10 @@ class MonitoringApplicationInstallsService : Service() {
                     appName = appName,
                     versionName = versionName,
                     isSystemApp = isSystemApp,
-                    eventType = "INSTALLED"
+                    eventType = "INSTALLED",
+                    enrollmentId = (
+                        application as? SuperVisorApp
+                    )?.enrollmentStore?.get()?.enrollmentId
                 )
             )
 
@@ -336,7 +343,10 @@ class MonitoringApplicationInstallsService : Service() {
                     appName = existingApp?.appName,
                     versionName = existingApp?.versionName,
                     isSystemApp = existingApp?.isSystemApp,
-                    eventType = "UNINSTALLED"
+                    eventType = "UNINSTALLED",
+                    enrollmentId = (
+                        application as? SuperVisorApp
+                    )?.enrollmentStore?.get()?.enrollmentId
                 )
             )
 

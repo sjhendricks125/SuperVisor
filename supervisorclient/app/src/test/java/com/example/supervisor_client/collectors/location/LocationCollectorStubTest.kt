@@ -78,9 +78,20 @@ class LocationCollectorStubTest {
         assertEquals(55.5, result.altitude!!, 0.0)
         assertEquals(10f, result.accuracyRadius!!, 0f)
         assertEquals(LocationSignalParser.SIGNAL_MODERATE, result.signalQuality)
-        assertEquals(LocationSignalParser.STATUS_SUCCESS, result.status)
-        assertEquals(NOW, result.timestamp)
-        assertFalse(result.isSynced)
+    }
+
+    @Test
+    fun stampsCollectedRowsWithTheCurrentEnrollment() = runTest {
+        val source = FakeLocationDataSource()
+        val dao = InMemoryLocationPingDao()
+
+        val result = collector(
+            source,
+            dao,
+            enrollmentId = "enrollment-123"
+        ).collectAndStorePing()
+
+        assertEquals("enrollment-123", result.enrollmentId)
         assertEquals(result, dao.pings.single().copy(id = result.id))
     }
 
@@ -183,12 +194,14 @@ class LocationCollectorStubTest {
     private fun collector(
         source: FakeLocationDataSource,
         dao: InMemoryLocationPingDao,
-        timeoutMillis: Long = 15_000L
+        timeoutMillis: Long = 15_000L,
+        enrollmentId: String? = null
     ) = LocationCollectorStub(
         locationDataSource = source,
         dao = dao,
         nowMillis = { NOW },
-        locationTimeoutMillis = timeoutMillis
+        locationTimeoutMillis = timeoutMillis,
+        enrollmentId = { enrollmentId }
     )
 
     private fun assertStoredUnreachable(

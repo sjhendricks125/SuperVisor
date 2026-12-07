@@ -18,5 +18,6 @@ data class BatteryPingEntity(
     val isPowerSaveMode: Boolean?,
     val levelCategory: String,      // analogous to signalQuality
     val status: String,
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+    val enrollmentId: String? = null
 )

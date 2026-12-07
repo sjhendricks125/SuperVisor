@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BatteryPingEntity::class,
         ContactEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 
@@ -49,6 +49,31 @@ abstract class AppDatabase : RoomDatabase() {
                         timestamp INTEGER NOT NULL
                     )
                     """.trimIndent()
+                )
+            }
+        }
+
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf(
+                    "installed_apps",
+                    "app_change_events",
+                    "location_pings",
+                    "battery_pings",
+                    "contacts"
+                ).forEach { table ->
+                    db.execSQL(
+                        "ALTER TABLE $table ADD COLUMN enrollmentId TEXT"
+                    )
+                }
+            }
+        }
+
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE app_change_events " +
+                        "ADD COLUMN isSynced INTEGER NOT NULL DEFAULT 0"
                 )
             }
         }
@@ -189,7 +214,9 @@ abstract class AppDatabase : RoomDatabase() {
                             ).absolutePath
                         ),
                         MIGRATION_3_4,
-                        MIGRATION_4_5
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .setJournalMode(
                         RoomDatabase.JournalMode.TRUNCATE
