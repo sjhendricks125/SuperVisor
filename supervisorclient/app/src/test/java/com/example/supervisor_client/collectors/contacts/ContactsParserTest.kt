@@ -1,7 +1,6 @@
 package com.example.supervisor_client.collectors.contacts
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert
 import org.junit.Test
 
 class ContactsParserTest {
@@ -15,9 +14,9 @@ class ContactsParserTest {
 
         val result = ContactsParser.parse(contacts)
 
-        assertEquals(1, result.size)
-        assertEquals("Test Person", result[0].name)
-        assertEquals("3175550100", result[0].phoneNumber)
+        Assert.assertEquals(1, result.size)
+        Assert.assertEquals("Test Person", result[0].name)
+        Assert.assertEquals("3175550100", result[0].phoneNumber)
     }
 
     @Test
@@ -29,8 +28,8 @@ class ContactsParserTest {
 
         val result = ContactsParser.parse(contacts)
 
-        assertEquals("Test Person", result[0].name)
-        assertEquals("3175550100", result[0].phoneNumber)
+        Assert.assertEquals("Test Person", result[0].name)
+        Assert.assertEquals("3175550100", result[0].phoneNumber)
     }
     //UT-03
     @Test
@@ -41,7 +40,7 @@ class ContactsParserTest {
 
         val result = ContactsParser.parse(contacts)
 
-        assertTrue(result.isEmpty())
+        Assert.assertTrue(result.isEmpty())
     }
     //UT-04
     @Test
@@ -52,14 +51,14 @@ class ContactsParserTest {
 
         val result = ContactsParser.parse(contacts)
 
-        assertTrue(result.isEmpty())
+        Assert.assertTrue(result.isEmpty())
     }
     //UT-05
     @Test
     fun handlesEmptyContactList() {
         val result = ContactsParser.parse(emptyList())
 
-        assertTrue(result.isEmpty())
+        Assert.assertTrue(result.isEmpty())
     }
     //UT-06
     @Test
@@ -72,9 +71,9 @@ class ContactsParserTest {
 
         val result = ContactsParser.parse(contacts)
 
-        assertEquals(3, result.size)
-        assertEquals("Person One", result[0].name)
-        assertEquals("Person Two", result[1].name)
-        assertEquals("Person Three", result[2].name)
+        Assert.assertEquals(3, result.size)
+        Assert.assertEquals("Person One", result[0].name)
+        Assert.assertEquals("Person Two", result[1].name)
+        Assert.assertEquals("Person Three", result[2].name)
     }
 }
